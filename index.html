@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control Starlink</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f3f5f8;margin:0;color:#172033}
+main{max-width:980px;margin:auto;padding:18px}h1{margin:8px 0 4px} .muted{color:#667085;font-size:14px}
+.card{background:white;border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 2px 10px #0000000b}
+input,select,button{font:inherit;padding:11px;border:1px solid #ccd3df;border-radius:8px;width:100%;margin:5px 0}
+button{background:#155eef;color:white;border:0;font-weight:600;cursor:pointer}button.secondary{background:#475467}button.danger{background:#b42318}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+.client{border:1px solid #e1e5ec;padding:12px;border-radius:10px;margin:10px 0}
+.small{font-size:13px;color:#475467}.hidden{display:none}.tag{display:inline-block;background:#eef4ff;color:#1849a9;padding:4px 8px;border-radius:20px;font-size:12px}
+</style></head>
+<body><main>
+<h1>Control Starlink</h1><div class="muted">Registro privado de clientes, viviendas, routers y dispositivos MAC.</div>
+<section class="card" id="config">
+<h3>Conexión con Supabase</h3>
+<p class="small">Pega aquí la URL del proyecto y la clave publicable (anon/publicable). Nunca uses la clave secreta.</p>
+<input id="sburl" placeholder="https://xxxx.supabase.co">
+<input id="sbkey" placeholder="Clave publicable de Supabase">
+<button id="connect">Conectar</button><div id="configmsg" class="small"></div>
+</section>
+<section class="card hidden" id="auth">
+<h3>Acceso del administrador</h3>
+<div class="grid"><input id="email" type="email" placeholder="Correo"><input id="password" type="password" placeholder="Contraseña"></div>
+<div class="row"><button id="signup">Crear cuenta</button><button id="login" class="secondary">Iniciar sesión</button></div>
+<div id="authmsg" class="small"></div>
+</section>
+<section class="hidden" id="app">
+<div class="row"><h2>Clientes</h2><button id="logout" class="secondary">Cerrar sesión</button></div>
+<section class="card">
+<h3>Registrar cliente</h3>
+<div class="grid">
+<input id="name" placeholder="Nombre del responsable">
+<input id="home" placeholder="Nombre o dirección de la vivienda">
+<select id="router"><option value="Archer C20">Archer C20 — red 10.1</option><option value="TL-WR940N">TL-WR940N — red 50.1</option></select>
+<input id="start" type="date"><input id="end" type="date">
+</div>
+<h4>Dispositivos (puedes agregar varios)</h4>
+<div id="macs"><div class="row macrow"><input placeholder="Nombre del dispositivo"><input placeholder="Dirección MAC"></div></div>
+<button class="secondary" id="addmac">+ Agregar otro dispositivo</button>
+<button id="save">Guardar cliente</button><div id="savemsg" class="small"></div>
+</section>
+<section class="card">
+<div class="row"><h3>Listado</h3><button id="csv" class="secondary">Exportar CSV</button></div>
+<input id="search" placeholder="Buscar por nombre, vivienda o MAC">
+<div id="list"></div>
+</section></section>
+</main>
+<script>
+let sb=null, user=null, records=[];
+const $=id=>document.getElementById(id);
+function msg(id,t){$(id).textContent=t}
+$('connect').onclick=()=>{
+ const url=$('sburl').value.trim(), key=$('sbkey').value.trim();
+ if(!url||!key){msg('configmsg','Completa la URL y la clave publicable.');return}
+ try{sb=window.supabase.createClient(url,key);localStorage.setItem('cs_url',url);localStorage.setItem('cs_key',key);$('auth').classList.remove('hidden');msg('configmsg','Conexión preparada. Inicia sesión o crea tu cuenta.')}
+ catch(e){msg('configmsg','No se pudo configurar: '+e.message)}
+};
+$('sburl').value=localStorage.getItem('cs_url')||'';
+$('sbkey').value=localStorage.getItem('cs_key')||'';
+if($('sburl').value && $('sbkey').value) $('connect').click();
+$('signup').onclick=async()=>{if(!sb)return;let {error}=await sb.auth.signUp({email:$('email').value,password:$('password').value});msg('authmsg',error?error.message:'Cuenta creada. Si Supabase pide confirmar correo, revisa tu email.')};
+$('login').onclick=async()=>{if(!sb)return;let {data,error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error){msg('authmsg',error.message);return}user=data.user;showApp()};
+$('logout').onclick=async()=>{await sb.auth.signOut();user=null;$('app').classList.add('hidden');$('auth').classList.remove('hidden')};
+async function showApp(){ $('auth').classList.add('hidden');$('app').classList.remove('hidden');await load(); }
+async function load(){
+ let {data,error}=await sb.from('clients').select('*,devices(*),service_periods(*)').order('created_at',{ascending:false});
+ if(error){msg('savemsg','Error al cargar: '+error.message);return} records=data||[];render();
+}
+$('addmac').onclick=()=>{let d=document.createElement('div');d.className='row macrow';d.innerHTML='<input placeholder="Nombre del dispositivo"><input placeholder="Dirección MAC"><button type="button" class="danger" style="max-width:48px">×</button>';d.querySelector('button').onclick=()=>d.remove();$('macs').appendChild(d)};
+$('save').onclick=async()=>{
+ let name=$('name').value.trim(),home=$('home').value.trim(),router=$('router').value,start=$('start').value,end=$('end').value;
+ let macs=[...document.querySelectorAll('.macrow')].map(r=>({device_name:r.children[0].value.trim(),mac_address:r.children[1].value.trim().toUpperCase()})).filter(x=>x.mac_address);
+ if(!name||!home||!start||!end||end<start||!macs.length){msg('savemsg','Completa nombre, vivienda, fechas y al menos una MAC. Verifica las fechas.');return}
+ for(let x of macs){if(!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(x.mac_address)){msg('savemsg','MAC no válida: '+x.mac_address+'. Usa formato AA:BB:CC:DD:EE:FF.');return}}
+ let {data:c,error}=await sb.from('clients').insert({user_id:user.id,full_name:name,home_name:home,router_name:router}).select().single();
+ if(error){msg('savemsg',error.message);return}
+ let dev=await sb.from('devices').insert(macs.map(x=>({...x,client_id:c.id,user_id:user.id})));
+ if(dev.error){msg('savemsg','Cliente creado, pero error al guardar MAC: '+dev.error.message);return}
+ let per=await sb.from('service_periods').insert({client_id:c.id,user_id:user.id,start_date:start,end_date:end});
+ if(per.error){msg('savemsg','Cliente y dispositivos guardados, pero error en fechas: '+per.error.message);return}
+ msg('savemsg','Cliente guardado correctamente.');['name','home','start','end'].forEach(id=>$(id).value='');$('macs').innerHTML='<div class="row macrow"><input placeholder="Nombre del dispositivo"><input placeholder="Dirección MAC"></div>';await load();
+};
+function remaining(p){if(!p)return 'Sin período';let n=Math.ceil((new Date(p.end_date+'T23:59:59')-new Date())/86400000);return n<0?'Vencido':n+' días restantes'}
+function render(){
+ let q=$('search').value.toLowerCase();$('list').innerHTML='';
+ records.filter(c=>(c.full_name+' '+c.home_name+' '+(c.devices||[]).map(d=>d.mac_address).join(' ')).toLowerCase().includes(q)).forEach(c=>{
+ let p=(c.service_periods||[]).sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
+ let el=document.createElement('div');el.className='client';
+ let devices=(c.devices||[]).map(d=>`${d.device_name||'Dispositivo'} — ${d.mac_address}`).join('<br>')||'Sin dispositivos';
+ el.innerHTML=`<b>${esc(c.full_name)}</b> <span class="tag">${esc(c.router_name)}</span><div class="small">Vivienda: ${esc(c.home_name)}</div><div class="small">Servicio: ${p?p.start_date+' al '+p.end_date:'Sin fechas'} · ${remaining(p)}</div><p class="small">${devices}</p><button class="secondary" data-add="${c.id}">Agregar MAC</button> <button class="secondary" data-renew="${c.id}">Renovar período</button> <button class="danger" data-del="${c.id}">Eliminar</button>`;
+ $('list').appendChild(el);
+ });
+ $('list').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addDevice(b.dataset.add));
+ $('list').querySelectorAll('[data-renew]').forEach(b=>b.onclick=()=>renew(b.dataset.renew));
+ $('list').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delClient(b.dataset.del));
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('search').oninput=render;
+async function addDevice(id){let n=prompt('Nombre del dispositivo:')||'',m=(prompt('MAC (AA:BB:CC:DD:EE:FF):')||'').toUpperCase();if(!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(m)){alert('Formato MAC no válido.');return}let {error}=await sb.from('devices').insert({client_id:id,user_id:user.id,device_name:n,mac_address:m});if(error)alert(error.message);else load()}
+async function renew(id){let s=prompt('Fecha de inicio (AAAA-MM-DD):'),e=prompt('Fecha final (AAAA-MM-DD):');if(!s||!e||e<s){alert('Fechas no válidas.');return}let {error}=await sb.from('service_periods').insert({client_id:id,user_id:user.id,start_date:s,end_date:e});if(error)alert(error.message);else load()}
+async function delClient(id){if(!confirm('¿Eliminar este cliente y sus dispositivos/períodos?'))return;let {error}=await sb.from('clients').delete().eq('id',id);if(error)alert(error.message);else load()}
+$('csv').onclick=()=>{let rows=[['Nombre','Vivienda','Router','MAC','Dispositivo','Inicio','Fin']];records.forEach(c=>(c.devices||[]).forEach(d=>(c.service_periods||[]).forEach(p=>rows.push([c.full_name,c.home_name,c.router_name,d.mac_address,d.device_name,p.start_date,p.end_date]))));let csv=rows.map(r=>r.map(x=>'"'+String(x||'').replace(/"/g,'""')+'"').join(',')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='respaldo-control-starlink.csv';a.click();URL.revokeObjectURL(a.href)};
+</script></body></html>
