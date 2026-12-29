@@ -102,13 +102,30 @@ function render(){
  let p=(c.service_periods||[]).sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
  let el=document.createElement('div');el.className='client';
  let devices=(c.devices||[]).map(d=>`${d.device_name||'Dispositivo'} — ${d.mac_address}`).join('<br>')||'Sin dispositivos';
- el.innerHTML=`<b>${esc(c.full_name)}</b> <span class="tag">${esc(c.router_name)}</span><div class="small">Vivienda: ${esc(c.home_name)}</div><div class="small">Servicio: ${p?p.start_date+' al '+p.end_date:'Sin fechas'} · ${remaining(p)}</div><p class="small">${devices}</p><button class="secondary" data-add="${c.id}">Agregar MAC</button> <button class="secondary" data-renew="${c.id}">Renovar período</button> <button class="danger" data-del="${c.id}">Eliminar</button>`;
+ el.innerHTML=`<b>${esc(c.full_name)}</b> <span class="tag">${esc(c.router_name)}</span>
+<div class="small">Vivienda: ${esc(c.home_name)}</div>
+<div class="small">Servicio: ${p?p.start_date+' al '+p.end_date:'Sin fechas'} · ${remaining(p)}</div>
+<div class="small">Estado:
+<select data-status="${c.id}">
+<option value="Activo" ${c.status==='Activo'?'selected':''}>Activo</option>
+<option value="Desconectado" ${c.status==='Desconectado'?'selected':''}>Desconectado</option>
+</select>
+</div>
+<p class="small">${devices}</p>
+<button class="secondary" data-add="${c.id}">Agregar MAC</button> <button class="secondary" data-renew="${c.id}">Renovar período</button> <button class="danger" data-del="${c.id}">Eliminar</button>`;
  $('list').appendChild(el);
  });
  $('list').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addDevice(b.dataset.add));
  $('list').querySelectorAll('[data-renew]').forEach(b=>b.onclick=()=>renew(b.dataset.renew));
  $('list').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delClient(b.dataset.del));
-}
+$('list').querySelectorAll('[data-status]').forEach(s=>s.onchange=async()=>{
+ let status=s.value;
+ let {error}=await sb.from('clients').update({
+  status:status,
+  disconnected_at:status==='Desconectado'?new Date().toISOString():null
+ }).eq('id',s.dataset.status);
+ if(error){alert('Error al guardar estado: '+error.message);load();}
+});}
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('search').oninput=render;
 async function addDevice(id){let n=prompt('Nombre del dispositivo:')||'',m=(prompt('MAC (AA:BB:CC:DD:EE:FF):')||'').toUpperCase();if(!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(m)){alert('Formato MAC no válido.');return}let {error}=await sb.from('devices').insert({client_id:id,user_id:user.id,device_name:n,mac_address:m});if(error)alert(error.message);else load()}
