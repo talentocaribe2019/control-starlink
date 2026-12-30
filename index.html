@@ -23,6 +23,25 @@ button{background:#155eef;color:white;border:0;font-weight:600;cursor:pointer}bu
 .row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
 .client{border:1px solid #e1e5ec;padding:12px;border-radius:10px;margin:10px 0}
 .small{font-size:13px;color:#475467}.hidden{display:none}.tag{display:inline-block;background:#eef4ff;color:#1849a9;padding:4px 8px;border-radius:20px;font-size:12px}
+.status-pill{
+ display:inline-block;
+ padding:5px 10px;
+ border-radius:20px;
+ font-size:12px;
+ font-weight:bold;
+}
+.status-active{
+ background:#dcfce7;
+ color:#166534;
+}
+.status-expired{
+ background:#ffedd5;
+ color:#c2410c;
+}
+.status-disconnected{
+ background:#fee2e2;
+ color:#b42318;
+} 
 </style></head>
 <body><main>
 <h1>Control Starlink</h1><div class="muted">Registro privado de clientes, viviendas, routers y dispositivos MAC.</div>
@@ -97,35 +116,56 @@ $('save').onclick=async()=>{
 };
 function remaining(p){if(!p)return 'Sin período';let n=Math.ceil((new Date(p.end_date+'T23:59:59')-new Date())/86400000);return n<0?'Vencido':n+' días restantes'}
 function render(){
- let q=$('search').value.toLowerCase();$('list').innerHTML='';
+ let q=$('search').value.toLowerCase();
+ $('list').innerHTML='';
+
  records.filter(c=>(c.full_name+' '+c.home_name+' '+(c.devices||[]).map(d=>d.mac_address).join(' ')).toLowerCase().includes(q)).forEach(c=>{
  let p=(c.service_periods||[]).sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
- let el=document.createElement('div');el.className='client';
+
+ let vencido=p && remaining(p)==='Vencido';
+ let desconectado=c.status==='Desconectado';
+ let estado=desconectado?'Desconectado':vencido?'Vencido':'Activo';
+ let clase=desconectado?'status-disconnected':vencido?'status-expired':'status-active';
+
+ let el=document.createElement('div');
+ el.className='client';
+
  let devices=(c.devices||[]).map(d=>`${d.device_name||'Dispositivo'} — ${d.mac_address}`).join('<br>')||'Sin dispositivos';
- el.innerHTML=`<b>${esc(c.full_name)}</b> <span class="tag">${esc(c.router_name)}</span>
-<div class="small">Vivienda: ${esc(c.home_name)}</div>
-<div class="small">Servicio: ${p?p.start_date+' al '+p.end_date:'Sin fechas'} · ${remaining(p)}</div>
-<div class="small">Estado:
-<select data-status="${c.id}">
-<option value="Activo" ${c.status==='Activo'?'selected':''}>Activo</option>
-<option value="Desconectado" ${c.status==='Desconectado'?'selected':''}>Desconectado</option>
-</select>
-</div>
-<p class="small">${devices}</p>
-<button class="secondary" data-add="${c.id}">Agregar MAC</button> <button class="secondary" data-renew="${c.id}">Renovar período</button> <button class="danger" data-del="${c.id}">Eliminar</button>`;
+
+ el.innerHTML=`
+ <b>${esc(c.full_name)}</b> <span class="tag">${esc(c.router_name)}</span>
+ <div class="small">Vivienda: ${esc(c.home_name)}</div>
+ <div class="small">Servicio: ${p?p.start_date+' al '+p.end_date:'Sin fechas'} · ${remaining(p)}</div>
+ <div class="small">Estado: <span class="status-pill ${clase}">${estado}</span></div>
+ <div class="small">Cambiar estado manualmente:
+ <select data-status="${c.id}">
+ <option value="Activo" ${!desconectado?'selected':''}>Activo</option>
+ <option value="Desconectado" ${desconectado?'selected':''}>Desconectado</option>
+ </select>
+ </div>
+ <p class="small">${devices}</p>
+ <button class="secondary" data-add="${c.id}">Agregar MAC</button>
+ <button class="secondary" data-renew="${c.id}">Renovar período</button>
+ <button class="danger" data-del="${c.id}">Eliminar</button>
+ `;
+
  $('list').appendChild(el);
  });
+
  $('list').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addDevice(b.dataset.add));
  $('list').querySelectorAll('[data-renew]').forEach(b=>b.onclick=()=>renew(b.dataset.renew));
  $('list').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delClient(b.dataset.del));
-$('list').querySelectorAll('[data-status]').forEach(s=>s.onchange=async()=>{
+
+ $('list').querySelectorAll('[data-status]').forEach(s=>s.onchange=async()=>{
  let status=s.value;
  let {error}=await sb.from('clients').update({
   status:status,
   disconnected_at:status==='Desconectado'?new Date().toISOString():null
  }).eq('id',s.dataset.status);
- if(error){alert('Error al guardar estado: '+error.message);load();}
-});}
+ if(error){alert('Error al guardar estado: '+error.message);}
+ load();
+ });
+}
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('search').oninput=render;
 async function addDevice(id){let n=prompt('Nombre del dispositivo:')||'',m=(prompt('MAC (AA:BB:CC:DD:EE:FF):')||'').toUpperCase();if(!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(m)){alert('Formato MAC no válido.');return}let {error}=await sb.from('devices').insert({client_id:id,user_id:user.id,device_name:n,mac_address:m});if(error)alert(error.message);else load()}
