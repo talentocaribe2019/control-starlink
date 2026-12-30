@@ -114,7 +114,19 @@ $('save').onclick=async()=>{
  if(per.error){msg('savemsg','Cliente y dispositivos guardados, pero error en fechas: '+per.error.message);return}
  msg('savemsg','Cliente guardado correctamente.');['name','home','start','end'].forEach(id=>$(id).value='');$('macs').innerHTML='<div class="row macrow"><input placeholder="Nombre del dispositivo"><input placeholder="Dirección MAC"></div>';await load();
 };
-function remaining(p){if(!p)return 'Sin período';let n=Math.ceil((new Date(p.end_date+'T23:59:59')-new Date())/86400000);return n<0?'Vencido':n+' días restantes'}
+function remaining(p){
+ if(!p)return 'Sin período';
+
+ let hoy=new Date();
+ hoy.setHours(0,0,0,0);
+
+ let fin=new Date(p.end_date+'T00:00:00');
+ fin.setHours(0,0,0,0);
+
+ let dias=Math.round((fin-hoy)/86400000);
+
+ return dias<0?'Vencido':dias===0?'Vence hoy':dias+' días restantes';
+}
 function render(){
  let q=$('search').value.toLowerCase();
  $('list').innerHTML='';
@@ -168,6 +180,11 @@ function render(){
 }
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('search').oninput=render;
+ setInterval(()=>{
+ if(user && !$('app').classList.contains('hidden')){
+  render();
+ }
+},60000);
 async function addDevice(id){let n=prompt('Nombre del dispositivo:')||'',m=(prompt('MAC (AA:BB:CC:DD:EE:FF):')||'').toUpperCase();if(!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(m)){alert('Formato MAC no válido.');return}let {error}=await sb.from('devices').insert({client_id:id,user_id:user.id,device_name:n,mac_address:m});if(error)alert(error.message);else load()}
 
 async function renew(id) {
