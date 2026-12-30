@@ -132,7 +132,7 @@ function render(){
  $('list').innerHTML='';
 
  records.filter(c=>(c.full_name+' '+c.home_name+' '+(c.devices||[]).map(d=>d.mac_address).join(' ')).toLowerCase().includes(q)).forEach(c=>{
- let p=(c.service_periods||[]).sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];
+let p=(c.service_periods||[]).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
 
  let vencido=p && remaining(p)==='Vencido';
  let desconectado=c.status==='Desconectado';
